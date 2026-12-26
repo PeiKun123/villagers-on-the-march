@@ -1,0 +1,7 @@
+{
+  "required":true,
+  "package":"tv.duel.hooks",
+  "mixins":["PlacedBlock","Target","Arrows","Damage","World","Trajectory","ReturnFlight","Impact","Brain","Floor","Conversion","Cure","DuelCommands","Steed","GolemKind","GolemSpawn","EggShelf","Nomads","PotionGoal","Spittle"],
+  "client":["Outfit","Sleeves","TrimRenderer","TradePanel","TravelingOutfit"],
+  "injectors":{"defaultRequire":1}
+}

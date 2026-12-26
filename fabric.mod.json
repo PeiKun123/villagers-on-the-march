@@ -1,0 +1,9 @@
+{
+ "schemaVersion":1,"id":"fangkuai_duel","version":"0.1.0",
+ "name":"进击的村民 · Villagers on the March","environment":"*",
+ "authors":["方块TV"],"license":"MIT","icon":"assets/fangkuai_duel/badge.png",
+ "contact":{"sources":"https://github.com/PeiKun123/villagers-on-the-march","issues":"https://github.com/PeiKun123/villagers-on-the-march/issues"},
+ "description":"十三种职业各有一招，地下还能偶遇一位会挖矿的行商。包含绿袍交易、四种铁傀儡变体、流浪商队、四种异化职业和 /fq 阵营对战。",
+ "depends":{"fabricloader":">=0.20.1","minecraft":"26.4","java":">=25"},
+ "mixins":["duel.mixins.json"]
+}

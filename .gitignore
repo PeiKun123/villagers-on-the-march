@@ -1,0 +1,7 @@
+/build/
+*.class
+*.jar
+*.zip
+__pycache__/
+/试用版/
+/发布版/
