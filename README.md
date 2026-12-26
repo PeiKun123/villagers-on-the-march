@@ -2,7 +2,7 @@
 
 **Minecraft Java 26.4 · Fabric Loader 0.20.1 · Java 25 · MIT**
 
-[下载 0.1.0 / Download JAR](https://github.com/PeiKun123/villagers-on-the-march/releases/download/v0.1.0/villagers-on-the-march-26.4-0.1.0.jar) · [安装](#安装) · [第一场对战](#第一场对战) · [报告问题 / Issues](https://github.com/PeiKun123/villagers-on-the-march/issues)
+[下载 0.1.0 / Download JAR](https://github.com/PeiKun123/villagers-on-the-march/releases/download/v0.1.0/villagers-on-the-march-26.4-0.1.0.jar) · [安装](#安装) · [第一场对战](#第一场对战) · [报告问题 / Issues](https://github.com/PeiKun123/villagers-on-the-march/issues) · [贡献者 / Contributors](#contributors)
 
 ![工具匠、武器匠、制箭师与牧师在村庄里持械待战](docs/images/cover.png)
 
@@ -273,10 +273,15 @@ python -B build.py --minecraft "/path/to/.minecraft" --profile "26.4-Fabric 0.20
 
 反馈问题时，请注明游戏、Loader 和模组版本，说明单人还是联机、使用的命令或交易、事发地形及复现步骤。涉及挖掘请附上生物破坏设置。请先移除日志里的账号、令牌、个人路径和服务器地址。
 
+## Contributors
+
+- **方块TV（[PeiKun123](https://github.com/PeiKun123)）** 负责玩法设计、视觉方向和最终验收。Project author, game designer and reviewer.
+- **OpenAI Codex** 作为 AI 编程助手参与模组开发、单人和独立服测试、文档编写及发布。AI coding assistant for implementation, testing, documentation and release preparation.
+
 ## 许可
 
 方块TV 的模组源码和项目图标按 [MIT](LICENSE) 发布。再分发时请保留版权和许可声明。构建脚本生成绿袍服饰和铁傀儡配饰，并将项目图标打包。源码包不含游戏本体、单独的原版贴图、音效或第三方依赖。
 
-方块TV 负责玩法设计和验收，代码和介绍文字有 AI 协助，图标由 AI 生成后用代码重绘了钻石剑。图标中的钻石剑用来表现村民能战斗，游戏内武器按职业分配。玩法配图均为游戏内实拍，运行模组无需 AI 服务。
+图标由 AI 生成，钻石剑由 Codex 用代码重绘。剑代表村民有了战斗能力，游戏内武器按职业分配。玩法配图均为游戏内实拍，运行模组无需 AI 服务。
 
-An unofficial Minecraft mod by 方块TV. AI assisted with the code and documentation. The icon was AI-generated, with the sword redrawn in code. All gameplay screenshots were captured in game. Minecraft and its assets belong to their respective owners. This project is not affiliated with or endorsed by Mojang or Microsoft.
+The icon was AI-generated, with the sword redrawn in code. All gameplay screenshots were captured in game. Minecraft and its assets belong to their respective owners. This unofficial mod is not affiliated with or endorsed by Mojang or Microsoft.
