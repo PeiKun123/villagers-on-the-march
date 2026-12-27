@@ -114,7 +114,9 @@ abstract class Conversion {
  }
  @Inject(method="convertVillagerToZombieVillager",at=@At("HEAD"),cancellable=true)
  private void fq$noConvert(ServerLevel l,Villager victim,CallbackInfoReturnable<Boolean> ci){
-  if(Teams.side((Mob)(Object)this)!=0&&Teams.side(victim)!=0)ci.setReturnValue(false);
+  // A cured visitor would become a permanent toolsmith carrying the entire limited pack.
+  if(victim instanceof Miner || (Teams.side((Mob)(Object)this)!=0 && Teams.side(victim)!=0))
+      ci.setReturnValue(false);
  }
 }
 @Mixin({net.minecraft.world.entity.npc.wanderingtrader.WanderingTrader.class,net.minecraft.world.entity.animal.equine.TraderLlama.class})
@@ -186,6 +188,16 @@ abstract class Cure {
 @Mixin(Villager.class)
 abstract class Brain {
  @Unique private int fq$shopDay=Integer.MIN_VALUE;
+ // Cured miners in existing worlds are ordinary Villager instances, but still carry
+ // the visitor tag. Let their owners buy the remaining items without refilling them.
+ @Inject(method={"canRestock","shouldRestock"},at=@At("HEAD"),cancellable=true)
+ private void fq$finiteStock(CallbackInfoReturnable<Boolean> ci){
+  if(((Villager)(Object)this).entityTags().contains("fq_miner"))ci.setReturnValue(false);
+ }
+ @Inject(method="restock",at=@At("HEAD"),cancellable=true)
+ private void fq$keepStock(CallbackInfo ci){
+  if(((Villager)(Object)this).entityTags().contains("fq_miner"))ci.cancel();
+ }
  @Inject(method="addAdditionalSaveData",at=@At("TAIL"))
  private void fq$saveShop(ValueOutput out,CallbackInfo ci){
   if(fq$shopDay!=Integer.MIN_VALUE)out.putInt("fangkuai_duel:shop_day",fq$shopDay);
@@ -253,8 +265,10 @@ abstract class ReturnFlight {
  }
  @Inject(method="tick",at=@At("RETURN"))
  private void fq$sweep(CallbackInfo ci){
-  if ((Object)this instanceof Snowball p && p.isAlive() && p.level() instanceof ServerLevel l
-      && Throws.ours(p) && p.getItem().is(net.minecraft.world.item.Items.COMPASS)) CompassFlight.sweep(l,p);
+  if (!((Object)this instanceof Snowball p) || !p.isAlive() || !(p.level() instanceof ServerLevel l) || !Throws.ours(p)) return;
+  if (p.getItem().is(net.minecraft.world.item.Items.COMPASS)) CompassFlight.sweep(l,p);
+  else if (p.getItem().is(net.minecraft.world.item.Items.BREAD) || p.getItem().is(net.minecraft.world.item.Items.ROTTEN_FLESH))
+   Throws.sweepFood(l,p);
  }
 }
 @Mixin(Projectile.class)

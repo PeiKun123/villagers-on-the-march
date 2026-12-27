@@ -8,19 +8,23 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.monster.Enemy;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.component.SwingAnimation;
 import net.minecraft.world.phys.Vec3;
 import static tv.duel.Teams.*;
 
-/** Server-only response to an actual attack. No arena tags, reputation edits or changes to golem AI. */
+/** Server-only response to an actual attack. Reputation and ongoing golem anger stay vanilla. */
 public final class Village {
     private static final int CALL = 24, LEASH = 40, WINDOW = 600;
     private record Offense(int time, Vec3 point, boolean alarm) {}
     private record Duty(int target, Vec3 point, int started, boolean warning) {}
     private static final WeakHashMap<ServerLevel,Map<UUID,Offense>> offenses = new WeakHashMap<>();
     private static final WeakHashMap<Villager,Duty> duties = new WeakHashMap<>();
+    // Separate from weapon state so putting the bottle/bread away cannot reset treatment.
+    private static final WeakHashMap<Villager,Integer> nextVisit = new WeakHashMap<>();
+    private static final WeakHashMap<Villager,Integer> treated = new WeakHashMap<>();
 
     private static boolean attacker(LivingEntity e) {
         if (e == null || !e.isAlive() || e.isRemoved()) return false;
@@ -54,6 +58,39 @@ public final class Village {
         var f=duties.get(y);
         return d!=null && f!=null && !d.warning && !f.warning && d.target==f.target;
     }
+    static boolean resting(Villager v) {
+        return !(v instanceof Miner) && side(v)==0 && !busy(v) && v.getTarget()==null
+                && v.isAlive() && !v.isRemoved() && !v.isNoAi() && !v.isSleeping() && !v.isTrading()
+                && !v.entityTags().contains("fq_audience") && !v.entityTags().contains("fq_wait");
+    }
+    static void tend(ServerLevel l,Villager v) {
+        if (!resting(v) || v.isBaby() || v.isUsingItem() || v.hurtTime>0 || Workshop.assigned(v)
+                || v.tickCount<nextVisit.getOrDefault(v,0)) return;
+        Job job=Job.of(v);
+        if (job!=Job.CLERIC && job!=Job.FARMER) return;
+        if (!v.getMainHandItem().isEmpty() && (!standing(v) || gearRole(v)!=job)) return;
+        var a=find(v);
+        if (a!=null && (a.nextCast>v.tickCount || a.fed>v.tickCount || a.flash>0)) return;
+        Villager patient=null;
+        float lowest=1;
+        for (Villager b:l.getEntitiesOfClass(Villager.class,v.getBoundingBox().inflate(8))) {
+            if (b==v || b.getHealth()>=b.getMaxHealth() || b.hurtTime>0 || v.distanceToSqr(b)>64
+                    || !resting(b) || b.tickCount<treated.getOrDefault(b,0)) continue;
+            var s=find(b);
+            if (s!=null && s.fed>b.tickCount) continue;
+            float ratio=b.getHealth()/b.getMaxHealth();
+            if (ratio<lowest && v.hasLineOfSight(b)) { lowest=ratio; patient=b; }
+        }
+        if (patient==null) return;
+        equip(v,job);
+        if (gearRole(v)!=job) return;
+        // Reserve the patient before a second helper can send another ration.
+        nextVisit.put(v,v.tickCount+100);
+        treated.put(patient,patient.tickCount+100);
+        var s=state(v);
+        s.standUntil=Math.max(s.standUntil,v.tickCount+12);
+        Skills.aid(l,v,job,s,patient);
+    }
     static void leave(Villager v) {
         if (duties.isEmpty()) return;
         Duty duty=duties.remove(v);
@@ -81,6 +118,17 @@ public final class Village {
         if (v.isSleeping()) v.stopSleeping();
         duties.put(v,next);
     }
+    private static void alertGolems(ServerLevel l,Villager victim,ServerPlayer offender) {
+        // Only witnesses join the alarm. Let vanilla handle pursuit, anger and forgiveness.
+        for (IronGolem g:l.getEntitiesOfClass(IronGolem.class,victim.getBoundingBox().inflate(CALL))) {
+            if (!g.isAlive() || g.isNoAi() || g.isPlayerCreated() || side(g)!=0
+                    || g.entityTags().contains("fq_audience") || g.entityTags().contains("fq_wait")
+                    || g.distanceToSqr(victim)>CALL*CALL || g.distanceToSqr(offender)>CALL*CALL
+                    || g.getTarget()==offender || g.isAlliedTo(offender) || !g.canAttack(offender)
+                    || !g.hasLineOfSight(victim) || !g.hasLineOfSight(offender)) continue;
+            g.setTarget(offender);
+        }
+    }
     static void alert(ServerLevel l,Villager victim,LivingEntity source) {
         if (victim instanceof Miner || !attacker(source) || side(victim)!=0 || victim.isNoAi() || victim.entityTags().contains("fq_audience")) return;
         int now=l.getServer().getTickCount();
@@ -94,13 +142,14 @@ public final class Village {
             warning=old==null || now-old.time>WINDOW || victim.distanceToSqr(old.point)>CALL*CALL;
             local.put(p.getUUID(),new Offense(now,victim.position(),!warning));
             if (warning || !old.alarm) p.sendSystemMessage(Component.literal(warning ?
-                    "§e村民警告你！30 秒内再伤人，附近村民会一起反击。" : "§c村民们开始反击！"),true);
+                    "§e30 秒内再伤人，附近村民和目击的村庄铁傀儡会反击！" : "§c村民们开始反击！"),true);
         }
         boolean player=source instanceof ServerPlayer;
         Duty prior=duties.get(victim);
         // Repeated hits in the same duel should not send out a village-wide call each time.
         if (!warning && prior!=null && !prior.warning && prior.target==source.getId()
                 && now-prior.started<40 && victim.distanceToSqr(prior.point)<64) return;
+        if (!warning && source instanceof ServerPlayer p) alertGolems(l,victim,p);
         var order=new Duty(source.getId(),victim.position(),now,warning);
         if (warning && available(victim) && !busy(victim)) {
             assign(victim,order);

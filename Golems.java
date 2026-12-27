@@ -12,7 +12,9 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.*;
 import net.minecraft.world.entity.animal.golem.IronGolem;
+import net.minecraft.world.entity.monster.Creeper;
 import net.minecraft.world.entity.monster.Enemy;
+import net.minecraft.world.entity.monster.spider.Spider;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ClipContext;
@@ -80,7 +82,7 @@ public final class Golems {
         add(g,Attributes.ATTACK_DAMAGE,n==4?6:0);
         g.setHealth(full?g.getMaxHealth():Math.min(g.getHealth(),g.getMaxHealth()));
     }
-    /** One independent 0..99 roll per new village golem. Saved forms never roll again. */
+    /** One roll per village or pumpkin-built golem. Saved forms never roll again. */
     public static String fromPercentile(int roll){
         if(roll<0 || roll>=100)throw new IllegalArgumentException("Expected 0..99");
         // 60% vanilla, then four equal 10% bands in IDS order.
@@ -89,7 +91,8 @@ public final class Golems {
     public static void roll(IronGolem g,EntitySpawnReason reason){
         if(!(g.level() instanceof ServerLevel))return;
         switch(reason){
-            case NATURAL,CHUNK_GENERATION,STRUCTURE,MOB_SUMMONED ->
+            // CarvedPumpkinBlock sets playerCreated after create(TRIGGERED) returns.
+            case NATURAL,CHUNK_GENERATION,STRUCTURE,MOB_SUMMONED,TRIGGERED ->
                     set(g,fromPercentile(g.getRandom().nextInt(100)));
             default -> {}
         }
@@ -98,6 +101,18 @@ public final class Golems {
         if(other==null || !other.isAlive() || Cavalry.steed(other) || other.isSpectator() || g.isAlliedTo(other))return false;
         if(side(g)!=0)return Combat.opposing(g,other);
         return side(other)==0 && (other instanceof Enemy || g.getTarget()==other);
+    }
+    // Never start a second fight with a neutral bystander or light a creeper's fuse.
+    // The match roster still controls targets in the arena.
+    private static boolean splashTarget(IronGolem g,Mob other){
+        if(!opponent(g,other))return false;
+        if(side(g)!=0)return true;
+        if(other instanceof Creeper)return false;
+        if(other instanceof NeutralMob || other instanceof Spider || other.getType()==EntityTypes.PIGLIN){
+            var target=other.getTarget();
+            return target!=null && target.isAlive() && !target.isSpectator();
+        }
+        return true;
     }
     static float absorb(LivingEntity target,LivingEntity source,float amount){
         if(target instanceof IronGolem g && kind(g)==1 && !g.isNoAi() && opponent(g,source)
@@ -167,7 +182,7 @@ public final class Golems {
         Signals.burst(l,ParticleTypes.CLOUD,g.position().add(0,.13,0),8);
         g.playSound(SoundEvents.ANVIL_LAND,.39f,prime?.69f:.9f);
         for(Mob other:l.getEntitiesOfClass(Mob.class,g.getBoundingBox().inflate(radius))){
-            if(other==target || other==g || !opponent(g,other) || other.isNoAi() ||
+            if(other==target || other==g || !splashTarget(g,other) || other.isNoAi() ||
                     other.distanceToSqr(g)>radius*radius || !g.hasLineOfSight(other))continue;
             if(other.hurtServer(l,g.damageSources().mobAttack(g),splash)){
                 if(!prime)distract(g,other);
@@ -247,6 +262,13 @@ public final class Golems {
                 if(b.isAir())continue;
                 if(!(b.is(Blocks.DIRT) || b.is(Blocks.GRAVEL) || b.is(BlockTags.LEAVES))
                         || b.hasBlockEntity() || !b.getFluidState().isEmpty() || b.getDestroySpeed(l,p)<0)return false;
+                // Removing this cell must not expose a spring, flowing liquid or waterlogged block.
+                for(Direction face:Direction.values()){
+                    BlockPos next=p.relative(face);
+                    if(!l.getWorldBorder().isWithinBounds(next) ||
+                            !l.getChunkSource().hasChunk(next.getX()>>4,next.getZ()>>4) ||
+                            !l.getFluidState(next).isEmpty())return false;
+                }
                 blocked=true;
             }
             return blocked;

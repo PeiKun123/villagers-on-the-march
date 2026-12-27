@@ -5,6 +5,7 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.phys.Vec3;
@@ -120,7 +121,11 @@ public final class Combat {
     public static void struck(ServerLevel l, LivingEntity victim, DamageSource hit) {
         if (!(hit.getEntity() instanceof LivingEntity a)) return;
         if (victim instanceof Caravan.Member) Caravan.attacked(l,victim,a);
-        if (victim instanceof net.minecraft.world.entity.animal.golem.IronGolem g) Golems.guard(l,g,a);
+        if (a instanceof IronGolem g) Workshop.engaged(g);
+        if (victim instanceof IronGolem g) {
+            Workshop.engaged(g);
+            Golems.guard(l,g,a);
+        }
         if (victim instanceof Villager local && side(victim)==0) Village.alert(l,local,a);
         boolean enemy=opposing(a,victim);
         if(victim instanceof Villager local && Job.of(local)==Job.NITWIT && (enemy || Village.warning(local,a)))

@@ -1,5 +1,5 @@
 {
- "schemaVersion":1,"id":"fangkuai_duel","version":"0.1.0",
+ "schemaVersion":1,"id":"fangkuai_duel","version":"0.1.1",
  "name":"进击的村民 · Villagers on the March","environment":"*",
  "authors":["方块TV"],"license":"MIT","icon":"assets/fangkuai_duel/badge.png",
  "contributors":["OpenAI Codex"],

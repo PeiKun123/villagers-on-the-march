@@ -2,7 +2,9 @@ package tv.duel;
 
 import java.util.*;
 import com.mojang.serialization.Codec;
-import it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet;
+import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.level.saveddata.*;
@@ -22,34 +24,67 @@ import static net.minecraft.world.level.block.Blocks.*;
 public final class Underground {
     private Underground(){}
     static final int WORK=24, GONE=36;
-    private static final int CAP=6;
+    private static final int CAP=6, TRAIL_TICKS=20*20;
     private static final class Slot {
         int last=-1, activeUntil, next;
+        Vec3 trailStart;
+        long stepsAtStart;
+        int trailTick, exploringUntil;
+        void leaveTrail(){trailStart=null;exploringUntil=0;}
     }
     private record Placed(UUID by,Block block,long serial){}
-    // Only coordinates of placed natural materials survive a restart. Player identities do not.
+    // Read the original world-wide file in place. Do not rewrite it or discard older marks.
     private static final class Sites extends SavedData {
-        private static final int LIMIT=32768;
         static final SavedDataType<Sites> TYPE=new SavedDataType<>(
             Identifier.fromNamespaceAndPath("fangkuai_duel","mine_protection"),Sites::new,
             Codec.LONG_STREAM.fieldOf("placed").xmap(Sites::new,(Sites s)->s.blocks.longStream()).codec(),
             DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
-        final LongLinkedOpenHashSet blocks=new LongLinkedOpenHashSet();
+        final LongOpenHashSet blocks=new LongOpenHashSet();
         Sites(){}
-        Sites(java.util.stream.LongStream in){in.limit(LIMIT).forEach(blocks::add);}
-        void mark(long key){
-            if(blocks.addAndMoveToLast(key)){
-                if(blocks.size()>LIMIT)blocks.removeFirstLong();
-                setDirty();
-            }
+        Sites(java.util.stream.LongStream in){in.forEach(blocks::add);}
+    }
+    // Per-chunk sets, grouped like vanilla region files (32 x 32 chunks). Save only dirty
+    // regions. Chunk-local X/Z are four bits each. The signed Y keeps negative depths distinct.
+    private static final class Protection extends SavedData {
+        private static final Codec<Protection> CODEC=Codec.unboundedMap(
+            Codec.STRING.xmap(Integer::parseInt,Object::toString),
+            Codec.INT_STREAM.xmap(IntOpenHashSet::toSet,IntOpenHashSet::intStream)
+        ).fieldOf("chunks").xmap(Protection::new,(Protection r)->r.chunks).codec();
+        static SavedDataType<Protection> type(int rx,int rz){
+            return new SavedDataType<>(Identifier.fromNamespaceAndPath("fangkuai_duel",
+                "mine_protection/r."+rx+"."+rz),Protection::new,CODEC,DataFixTypes.SAVED_DATA_COMMAND_STORAGE);
+        }
+        final Map<Integer,IntOpenHashSet> chunks;
+        Protection(){chunks=new HashMap<>();}
+        Protection(Map<Integer,IntOpenHashSet> saved){chunks=new HashMap<>(saved);}
+        private static int chunk(BlockPos p){return ((p.getX()>>4)&31)<<5 | (p.getZ()>>4)&31;}
+        private static int cell(BlockPos p){return p.getY()<<8 | (p.getX()&15)<<4 | p.getZ()&15;}
+        boolean contains(BlockPos p){
+            var cells=chunks.get(chunk(p));
+            return cells!=null && cells.contains(cell(p));
+        }
+        void mark(BlockPos p){
+            if(chunks.computeIfAbsent(chunk(p),k->new IntOpenHashSet()).add(cell(p)))setDirty();
         }
     }
     private static final class Region {
         final Set<Integer> miners=new HashSet<>();
         final LinkedHashMap<Long,Placed> marks=new LinkedHashMap<>();
         long placed;
-        Sites sites;
-        Region(ServerLevel l){sites=l.getDataStorage().get(Sites.TYPE);}
+        final Sites legacy;
+        final Long2ObjectOpenHashMap<Protection> files=new Long2ObjectOpenHashMap<>();
+        Region(ServerLevel l){legacy=l.getDataStorage().get(Sites.TYPE);}
+        Protection file(ServerLevel l,BlockPos p,boolean create){
+            int rx=p.getX()>>9, rz=p.getZ()>>9;
+            long key=ChunkPos.pack(rx,rz);
+            var file=files.get(key);
+            if(file==null && (create || !files.containsKey(key))){
+                var type=Protection.type(rx,rz);
+                file=create?l.getDataStorage().computeIfAbsent(type):l.getDataStorage().get(type);
+                files.put(key,file);
+            }
+            return file;
+        }
     }
     // Values contain no world, player or entity references.
     private static final Map<ServerPlayer,Slot> visitors=new WeakHashMap<>();
@@ -60,17 +95,18 @@ public final class Underground {
         var zone=region(l);
         var marks=zone.marks;
         long key=pos.asLong();
-        if(rock(state)){
-            if(zone.sites==null)zone.sites=l.getDataStorage().computeIfAbsent(Sites.TYPE);
-            zone.sites.mark(key);
-        }
+        if(rock(state))zone.file(l,pos,true).mark(pos);
         marks.remove(key);
         if(marks.size()>=8192)marks.pollFirstEntry();
         marks.put(key,new Placed(player.getUUID(),state.getBlock(),++zone.placed));
     }
     static boolean built(ServerLevel l,BlockPos p){
         var zone=region(l);
-        if(zone.sites!=null && zone.sites.blocks.contains(p.asLong()) && rock(l.getBlockState(p)))return true;
+        if(rock(l.getBlockState(p))){
+            if(zone.legacy!=null && zone.legacy.blocks.contains(p.asLong()))return true;
+            var file=zone.file(l,p,false);
+            if(file!=null && file.contains(p))return true;
+        }
         var entry=zone.marks.get(p.asLong());
         return entry!=null && l.getBlockState(p).is(entry.block);
     }
@@ -107,6 +143,37 @@ public final class Underground {
     private static final Block[] MINED={STONE,DEEPSLATE,TUFF,GRANITE,ANDESITE,DIORITE,
         IRON_ORE,DEEPSLATE_IRON_ORE,COAL_ORE,DEEPSLATE_COAL_ORE,COPPER_ORE,DEEPSLATE_COPPER_ORE,
         GOLD_ORE,DEEPSLATE_GOLD_ORE,REDSTONE_ORE,DEEPSLATE_REDSTONE_ORE,DIAMOND_ORE,DEEPSLATE_DIAMOND_ORE};
+    // Net movement rules out pacing in a small room. Vanilla walking statistics
+    // distinguish travelling on foot from a teleport, a fall or a minecart ride.
+    private static boolean exploring(ServerLevel l,ServerPlayer p,Slot s,int now){
+        var feet=p.blockPosition();
+        var floor=feet.below();
+        // A running jump can put the player's feet two blocks above the ground.
+        for(int i=0;i<2 && l.getBlockState(floor).isAir();i++)floor=floor.below();
+        if(p.isPassenger() || p.isFallFlying() || !rock(l.getBlockState(floor))
+                || built(l,floor) || l.canSeeSky(feet)){
+            s.leaveTrail();
+            return false;
+        }
+        var stats=p.getStats();
+        long cm=(long)stats.getValue(Stats.CUSTOM,Stats.WALK_ONE_CM)
+                +stats.getValue(Stats.CUSTOM,Stats.SPRINT_ONE_CM)
+                +stats.getValue(Stats.CUSTOM,Stats.CROUCH_ONE_CM);
+        var here=p.position();
+        if(s.trailStart!=null && now-s.trailTick<=TRAIL_TICKS){
+            double dx=here.x-s.trailStart.x,dz=here.z-s.trailStart.z;
+            double distance2=dx*dx+dz*dz;
+            // Keep the starting point while moving. Standing still starts a fresh
+            // measurement interval but never extends the encounter window.
+            if(distance2>.01 && distance2<64)return now<s.exploringUntil;
+            // Allow part of the route to be spent jumping between ledges.
+            if(distance2>=64)s.exploringUntil=cm-s.stepsAtStart>=400 ? now+TRAIL_TICKS : 0;
+        }
+        s.trailStart=here;
+        s.stepsAtStart=cm;
+        s.trailTick=now;
+        return now<s.exploringUntil;
+    }
     // Only already-loaded chunk references. No search for structures, especially not /locate.
     private static boolean ruin(ServerLevel l,BlockPos p){
         var chunk=l.getChunkSource().getChunkNow(p.getX()>>4,p.getZ()>>4);
@@ -192,10 +259,16 @@ public final class Underground {
         for(ServerPlayer p:l.players())if(visit(l,p,now))break;
     }
     private static boolean visit(ServerLevel l,ServerPlayer p,int now){
-        if(!p.isAlive() || p.isCreative() || p.isSpectator() || p.getY()>l.getSeaLevel()-8)return false;
+        if(!p.isAlive() || p.isCreative() || p.isSpectator() || p.getY()>l.getSeaLevel()-8){
+            var old=visitors.get(p);
+            if(old!=null)old.leaveTrail();
+            return false;
+        }
         var s=visitors.computeIfAbsent(p,k->new Slot());
         boolean mining=excavating(p,s,now);
-        if(now<s.next || !mining && !ruin(l,p.blockPosition()))return false;
+        boolean roaming=exploring(l,p,s,now);
+        // All three activities share one roll and one cooldown, even when they overlap.
+        if(now<s.next || !mining && !roaming && !ruin(l,p.blockPosition()))return false;
         s.next=now+600+p.getRandom().nextInt(501);
         if(p.getRandom().nextInt(4)!=0 || !encounter(l,p))return false;
         s.next=now+20*60*8;

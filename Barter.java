@@ -24,17 +24,21 @@ public final class Barter {
         new Lot(1,Items.SLIME_BALL,1,6,2),
         new Lot(8,Items.ICE_BALL,4,5,12),
         new Lot(8,Items.HONEY_BLOCK,2,4,20),
-        new Lot(32,Items.SHULKER_SHELL,1,1,0)
+        new Lot(48,Items.SHULKER_SHELL,1,1,0)
     };
     public static final int MAX_RANK=GOODS.length;
     // Matches only this shop on the client, where the merchant entity is not available.
     public static boolean complete(MerchantOffers offers){
+        return shop(offers,GOODS[MAX_RANK-1].emeralds);
+    }
+    private static boolean shop(MerchantOffers offers,int shellPrice){
         if(offers.size()!=MAX_RANK)return false;
         for(int i=0;i<MAX_RANK;i++){
             var sale=offers.get(i);
             var lot=GOODS[i];
             if(!sale.getResult().is(lot.good) || sale.getResult().getCount()!=lot.amount ||
-                    !sale.getBaseCostA().is(Items.EMERALD) || sale.getBaseCostA().getCount()!=lot.emeralds ||
+                    !sale.getBaseCostA().is(Items.EMERALD) ||
+                    sale.getBaseCostA().getCount()!=(i==MAX_RANK-1?shellPrice:lot.emeralds) ||
                     !sale.getCostB().isEmpty())return false;
         }
         return true;
@@ -54,6 +58,15 @@ public final class Barter {
         if (Job.of(v)!=Job.NITWIT || v.isBaby()) return;
         cap(v);
         MerchantOffers offers=v.getOffers();
+        // Recognize the previous four-tier shop only. Keep its daily stock, including a sold-out shell.
+        if(shop(offers,32)){
+            var old=offers.getLast();
+            if(old.getMaxUses()==1 && old.getXp()==0 && old.getPriceMultiplier()==0){
+                var shell=GOODS[MAX_RANK-1].offer();
+                if(old.isOutOfStock())shell.setToOutOfStock();
+                offers.set(MAX_RANK-1,shell);
+            }
+        }
         for(int i=0;i<rank(v);i++){
             Lot lot=GOODS[i];
             if(offers.stream().noneMatch(o->o.getResult().is(lot.good))) offers.add(lot.offer());

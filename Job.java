@@ -49,6 +49,7 @@ public enum Job {
         return NONE;
     }
     public static Job named(String id) { return BY_NAME.getOrDefault(id, NONE); }
+    public boolean smith() { return this==WEAPONSMITH || this==ARMORER || this==TOOLSMITH; }
     public static Set<String> names() { return Collections.unmodifiableSet(BY_NAME.keySet()); }
     public static String help() {
         var lines = new StringJoiner("\n", "13 职业与 2 种村民  ·  /fq spawn blue <职业> 1 ~3 ~ ~ [地区]\n", "");

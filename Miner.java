@@ -17,8 +17,10 @@ import net.minecraft.world.item.component.SwingAnimation;
 
 /** Server-only visitor. Uses vanilla villager packets, never runs a resident's POI brain. */
 public final class Miner extends Villager {
+    private static final int DEPARTURE_GRACE=30*20;
     private final Excavation dig;
     private boolean paused,working;
+    private int awaySince=-1;
     private long started;
     private int enemy=-1, defendUntil, swingAt, greetAt, listener=-1;
     Miner(ServerLevel l,BlockPos home,Direction heading,boolean stairs){
@@ -29,7 +31,7 @@ public final class Miner extends Villager {
         setVillagerData(getVillagerData().withProfession(l.registryAccess(),VillagerProfession.TOOLSMITH).withLevel(5));
         setVillagerDataFinalized(true);
         setVillagerXp(250);
-        setOffers(MinerOffers.roll(l,getRandom()));
+        setOffers(MinerOffers.roll(l,getRandom(),home.getY()));
         setCustomName(Component.literal("矿工 · "+(stairs?"斜梯掘进":"鱼骨采矿")));
         addTag("fq_miner");
         addTag(stairs?"fq_stairs":"fq_fishbone");
@@ -111,8 +113,11 @@ public final class Miner extends Villager {
             working=d<=Underground.WORK*Underground.WORK;
             if(d>Underground.GONE*Underground.GONE){
                 if(getTradingPlayer() instanceof ServerPlayer p)p.closeContainer();
-                dig.cancel(l,this);discard();return;
-            }
+                if(awaySince<0)awaySince=tickCount;
+                if(tickCount-awaySince>=DEPARTURE_GRACE){
+                    dig.cancel(l,this);discard();return;
+                }
+            }else awaySince=-1;
         }
         if(!working || isTrading()){
             dig.pause(l,this);

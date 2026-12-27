@@ -21,7 +21,7 @@ public final class CombatView extends VillagerRenderState {
     public int grade;
     public PartPose right, left;
     private static final class Hands extends HumanoidRenderState {
-        boolean spear;
+        boolean spear,repair;
         float pitch;
     }
     private Hands hands;
@@ -34,7 +34,17 @@ public final class CombatView extends VillagerRenderState {
             rig = new HumanoidModel<>(ctx.bakeLayer(ModelLayers.ZOMBIE)) {
                 @Override public void translateToHand(HumanoidRenderState h, HumanoidArm arm, PoseStack pose) {
                     super.translateToHand(h,arm,pose);
-                    if (!(h instanceof Hands hands) || !hands.spear || arm!=hands.mainArm) return;
+                    if (!(h instanceof Hands hands) || arm!=hands.mainArm) return;
+                    if (hands.repair) {
+                        // Cup the ingot in the palm. The default flat-item transform leaves
+                        // its edge facing a side observer and its base clear of the glove.
+                        int side=arm==HumanoidArm.RIGHT?-1:1;
+                        pose.translate(side*.085f,.69f,-.145f);
+                        pose.rotateDegrees(com.mojang.math.Axis.ZP,-side*55f);
+                        pose.translate(-side*.0625f,-.5625f,.3125f);
+                        return;
+                    }
+                    if (!hands.spear) return;
                     // Pivot the lance at the hand. The rider lowers the tip without dropping the arm.
                     pose.translate(0,.625f,-.125f);
                     pose.rotateDegrees(com.mojang.math.Axis.XP,hands.pitch-(float)Math.toDegrees(getArm(arm).xRot));
@@ -74,6 +84,7 @@ public final class CombatView extends VillagerRenderState {
             if (out.hands == null) out.hands = new Hands();
             Hands h = out.hands;
             h.spear = role==Job.LEATHERWORKER;
+            h.repair = role.smith() && v.getMainHandItem().is(net.minecraft.world.item.Items.IRON_INGOT);
             HumanoidMobRenderer.extractHumanoidRenderState(v, h, tick, items);
             h.xRot = out.xRot;
             h.yRot = out.yRot;
@@ -106,7 +117,12 @@ public final class CombatView extends VillagerRenderState {
             if (!bow && !shield) {
                 ModelPart hand = h.mainArm == HumanoidArm.RIGHT ? rig.rightArm : rig.leftArm;
                 float use = (float)Math.sin(Math.PI*v.getSwingAnimation(tick));
-                if(miner){
+                if(h.repair){
+                    // Present the ingot in front of the tunic and press it toward the damaged iron.
+                    hand.xRot=-.84f-.52f*use;
+                    hand.yRot=(h.mainArm==HumanoidArm.RIGHT?-1:1)*(.08f+.15f*use);
+                    hand.zRot=0;
+                }else if(miner){
                     hand.xRot=-.38f-1.73f*use;
                     hand.yRot=.18f-.28f*use;
                     (h.mainArm==HumanoidArm.RIGHT?rig.leftArm:rig.rightArm).xRot=-.94f;

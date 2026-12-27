@@ -8,6 +8,7 @@ import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.ai.attributes.*;
+import net.minecraft.world.entity.animal.golem.IronGolem;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.entity.projectile.arrow.Arrow;
 import net.minecraft.world.item.*;
@@ -63,7 +64,7 @@ final class Skills {
         float need = 1;
         for (Mob ally : allies) {
             if (v == ally || !ally.isAlive() || v.distanceToSqr(ally) > 8*8
-                    || !bread && ally instanceof net.minecraft.world.entity.animal.golem.IronGolem) continue;
+                    || !bread && ally instanceof IronGolem) continue;
             var a = find(ally);
             if (bread && a != null && a.fed > ally.tickCount) continue;
             float fraction = ally.getHealth()/ally.getMaxHealth();
@@ -97,7 +98,7 @@ final class Skills {
         if (job == Job.CLERIC) {
             // A healing cast takes priority over the weaker offensive bolt. Retaliation remains immediate.
             s.ready = v.tickCount+32;
-            b.heal(4);
+            b.heal(b instanceof IronGolem g && Workshop.fighting(g)?2:4);
             ray(l,v,b,LEAF,GOLD);
             state(b).flash = b.tickCount+6;
             v.playSound(SoundEvents.AMETHYST_BLOCK_CHIME,.85f,1.15f);

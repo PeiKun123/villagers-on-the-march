@@ -15,6 +15,7 @@ import static tv.duel.Teams.*;
 /** Vanilla tracked item projectiles. Block collisions stop a cast. A miss never creates loot. */
 public final class Throws {
     private static final String LOCAL="fq_patrol";
+    private static final String RATION="fq_village_ration";
     static void markArrow(AbstractArrow arrow, LivingEntity victim) {
         arrow.addTag(LOCAL);
         arrow.addTag("fq_victim_"+victim.getUUID());
@@ -37,6 +38,8 @@ public final class Throws {
     }
     static Villager caster(Projectile p) {
         if (!(p.getOwner() instanceof Villager v)) return null;
+        if (p.entityTags().contains(RATION))
+            return p instanceof Snowball food && food.getItem().is(Items.BREAD) && Job.of(v)==Job.FARMER && Village.resting(v) ? v:null;
         if (p.entityTags().contains(LOCAL)) return v.isAlive() && side(v)==0 && Village.armed(v) ? v:null;
         if (!active(v)) return null;
         return p.entityTags().contains(side(v)>0 ? BLUE : RED) ? v : null;
@@ -46,6 +49,7 @@ public final class Throws {
         Projectile p = ice ? new IceBall(l,v,new ItemStack(item)) : new Snowball(l,v,new ItemStack(item));
         p.addTag(side(v)==0 ? LOCAL : side(v)>0 ? BLUE : RED);
         if (side(v)==0) p.addTag("fq_victim_"+b.getUUID());
+        if (item==Items.BREAD && side(v)==0 && !Village.armed(v)) p.addTag(RATION);
         if (item==Items.COMPASS) { CompassFlight.launch(l,v,(Snowball)p,b);return; }
         shoot(p,v,b,item == Items.TRIPWIRE_HOOK ? 1.48f : ice ? 1.38f : 1.15f);
         if (l.addFreshEntity(p)) {
@@ -69,6 +73,8 @@ public final class Throws {
         if (p.getItem().is(Items.COMPASS) && CompassFlight.ignores(p,e)) return true;
         if (side(v)==0) {
             if (!(e instanceof LivingEntity b) || !p.entityTags().contains("fq_victim_"+b.getUUID())) return true;
+            if (p.entityTags().contains(RATION))
+                return !(b instanceof Villager patient) || !Village.resting(patient) || b.getHealth()>=b.getMaxHealth();
             if (p.getItem().getItem()==Items.BREAD) return !(b instanceof Mob f) || !Village.allies(v,f) || f.getHealth()>=f.getMaxHealth();
             return !Village.against(v,b);
         }
@@ -82,6 +88,20 @@ public final class Throws {
         Villager v = caster(p);
         if (v == null || p.tickCount > 24) { p.discard(); return; }
         if (p.getItem().getItem() == Items.TRIPWIRE_HOOK) Signals.tether(l,v,p);
+    }
+    // Vanilla's growing projectile margin can enclose the start of a tick, so its
+    // entry ray misses. Only recover an actual body crossing on an unblocked flight.
+    public static void sweepFood(ServerLevel l, Snowball p) {
+        Vec3 from=p.oldPosition(), to=p.position();
+        EntityHitResult closest=null;
+        for (Mob m:l.getEntitiesOfClass(Mob.class,new AABB(from,to))) {
+            if (!m.canBeHitByProjectile() || ignores(p,m)) continue;
+            AABB body=m.getBoundingBox();
+            Vec3 point=body.contains(from) ? from : body.clip(from,to).orElse(null);
+            if (point!=null && (closest==null || from.distanceToSqr(point)<from.distanceToSqr(closest.getLocation())))
+                closest=new EntityHitResult(m,point);
+        }
+        if (closest!=null) hit(l,p,closest);
     }
     public static void hit(ServerLevel l, Snowball p, HitResult hit) {
         if (Blight.potato(p)) { Blight.impact(l,p,hit);return; }

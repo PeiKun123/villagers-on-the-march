@@ -36,6 +36,7 @@ public final class Teams {
         ItemStack held = v.getMainHandItem();
         if (held.isEmpty() || v.isBaby() || !issued(held)) return Job.NONE;
         Job job = Job.of(v);
+        if(job.smith() && held.is(Items.IRON_INGOT))return job;
         if(job==Job.FARMER && held.is(Items.IRON_HOE))return job;
         return held.getItem() == Barter.gear(v,job) ? job : Job.NONE;
     }
@@ -134,6 +135,7 @@ public final class Teams {
         var s=find(m);
         return s!=null && s.standUntil>m.tickCount && side(m)==0 && m.isAlive()
                 && !m.isBaby() && !m.isNoAi() && !m.isOnFire() && !m.isInWater() && !m.isInLava()
+                && !(m instanceof Villager v && Workshop.assigned(v))
                 && issued(m.getMainHandItem());
     }
     static void resume(Mob m) {
@@ -141,7 +143,18 @@ public final class Teams {
         if (s!=null) s.standUntil=0;
     }
     public static void disarm(Mob m) {
-        if (issued(m.getMainHandItem())) issue(m,null);
+        if (!issued(m.getMainHandItem())) return;
+        var previous=find(m);
+        issue(m,null);
+        // Returning the temporary kit must not eat the remaining pulses of a
+        // ration received during standby, or cancel the cleric's visual cue.
+        if (m instanceof Villager && m.isAlive() && side(m)==0 && previous!=null && previous.team==0
+                && (previous.fed>m.tickCount || previous.flash>0)) {
+            var s=state(m);
+            s.fed=previous.fed;
+            s.meal=previous.meal;
+            s.flash=previous.flash;
+        }
     }
     public static void restGoal(Mob m) {
         m.getGoalSelector().addGoal(0,new net.minecraft.world.entity.ai.goal.Goal(){
@@ -150,7 +163,7 @@ public final class Teams {
             public void start(){m.getNavigation().stop();}
         });
     }
-    // A farmer can switch between rations and a weapon without losing the target or original drop odds.
+    // Switching tools within a job preserves targeting, cooldowns and original drop odds.
     static void swapKit(Mob mob,Item item){
         var held=mob.getMainHandItem();
         if(held.is(item) || !issued(held))return;
@@ -160,6 +173,10 @@ public final class Teams {
         mob.setItemSlot(EquipmentSlot.MAINHAND,swap);
     }
     static boolean equip(Villager v,Job job) {
+        // Both village defence and arena combat prepare equipment before Workshop.help.
+        // Keep the repair prop in the same slot until the swing finishes.
+        if(job.smith() && v.getMainHandItem().is(Items.IRON_INGOT) && issued(v.getMainHandItem())
+                && Workshop.assigned(v)) return true;
         if(job==Job.FARMER && gearRole(v)==Job.FARMER){
             var s=find(v);
             boolean defending=s!=null && s.hoeUntil>v.tickCount && v.level().getEntity(s.hoeFoe) instanceof LivingEntity a
@@ -188,14 +205,17 @@ public final class Teams {
             v.setTarget(null);
             held = ItemStack.EMPTY;
         }
-        if (kitItem == null || !held.isEmpty() || v.isUsingItem()) return false;
+        if (kitItem != null && held.isEmpty()) giveKit(v,kitItem);
+        return false; // Let the equipment packet arrive before starting the first draw.
+    }
+    static void giveKit(Mob v,Item kitItem) {
+        if (!v.getMainHandItem().isEmpty() || v.isUsingItem()) return;
         var tag = MARK.copy();
         tag.putFloat(KIT, v.getDropChances().byEquipment(EquipmentSlot.MAINHAND));
         var kit = new ItemStack(kitItem);
         kit.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
         v.setItemSlot(EquipmentSlot.MAINHAND, kit);
         v.setDropChance(EquipmentSlot.MAINHAND, 0);
-        return false; // Let the equipment packet arrive before starting the first draw.
     }
 
     private static Mob target(Mob a, Job job, List<Mob> enemies) {
@@ -237,6 +257,9 @@ public final class Teams {
         List<Mob> blue = new ArrayList<>(), red = new ArrayList<>();
         List<Snowball> flying = new ArrayList<>();
         Map<LivingEntity,List<Mob>> patrols = null;
+        List<Villager> carers = null;
+        boolean wounded=false;
+        int shift=l.getServer().getTickCount()/4;
         for (Entity e : l.getAllEntities()) {
             if (e instanceof Snowball p && Throws.ours(p)) flying.add(p);
             if (!(e instanceof LivingEntity living) || !living.isAlive() || living instanceof Miner) continue;
@@ -255,11 +278,25 @@ public final class Teams {
                         patrols.computeIfAbsent(opponent,k -> new ArrayList<>()).add(v);
                         continue;
                     }
+                    // Spread idle checks over one second. Scan no neighborhoods in a healthy village.
+                    if (!v.isNoAi() && !Village.busy(v)) {
+                        if (v.getHealth()<v.getMaxHealth()) wounded=true;
+                        if ((shift+v.getId())%5==0) {
+                            Job job=Job.of(v);
+                            if (job==Job.CLERIC || job==Job.FARMER) {
+                                if (carers==null) carers=new ArrayList<>();
+                                carers.add(v);
+                            }
+                        }
+                    }
                 }
                 updateBystander(l,m);
                 continue;
             }
-            if (m instanceof Villager v) Village.leave(v);
+            if (m instanceof Villager v) {
+                Village.leave(v);
+                if (!active(v)) Workshop.cancel(v);
+            }
             if (m instanceof Villager v && !equip(v, role(v))) {
                 if (find(v) != null) reset(v);
                 continue;
@@ -276,6 +313,7 @@ public final class Teams {
         }
         for (Snowball p : flying) Throws.tick(l,p);
         if (patrols != null) patrols.forEach((target,group)-> Village.respond(l,target,group));
+        if (wounded && carers!=null) for(Villager v:carers) Village.tend(l,v);
         for (var ours : List.of(blue, red)) for (Mob a : ours) {
             if (!a.isAlive()) continue;
             var enemies = ours == blue ? red : blue;
